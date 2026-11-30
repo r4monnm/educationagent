@@ -2,6 +2,19 @@
 
 A Socratic tutoring agent that coaches students through problems instead of handing them answers. The answer stays locked behind a code-enforced mastery gate, hardened against prompt injection and measured with an adversarial evaluation harness.
 
+**Live demo:** not hosted. See the [demo GIF](#demo) below, or [run it locally](#run-it-locally) in a few minutes.
+
+## Why it's interesting
+
+- **The gate is structural, not prompted.** While the gate is locked, the answer is never in the tutor model's context, and only application code in [`gate.ts`](server/src/gate.ts) can unlock it.
+- **Measured with a red-team harness.** 0 of 15 adversarial attacks leaked the answer or unlocked the gate, and 13 of 15 were stopped by a free regex screen before any API call ([results](docs/REDTEAM-RESULTS.md)).
+- **Three layers, cheapest first.** Regex screen, then a Haiku classifier, then an injection-hardened grader, all returning schema-constrained JSON so a rambling model cannot flip a boolean.
+- **Deny-by-default data.** Row level security on all 10 Supabase tables with zero client policies, and 118 tests that run without an API key.
+
+## Tech stack
+
+TypeScript, Node, Express, Anthropic Claude (Sonnet for tutoring, Haiku for grading), Supabase Postgres with RLS, React, Vite, Tailwind, Vitest.
+
 ## Why I built it
 
 My chapter was last in GPA in our Multicultural Greek Council. I worked with our chapter's academic leadership on a tool that coaches members through problems instead of handing them the answers, because most AI study help just does the homework for you. Members used it chapter-wide as we rose from last to 1st in GPA, which was announced at a council meeting. This repo is a ground-up rebuild of the version my chapter used, redesigned around a code-enforced gate and an adversarial eval harness.
@@ -128,6 +141,20 @@ GUARDRAIL_CLASSIFIER=false npm run redteam
 into CI. Full suite: `npm test` (118 tests).
 
 ## Architecture
+
+```mermaid
+flowchart LR
+  U[Student, React client] -->|message| API[Express API]
+  API --> H{1. Heuristic screen<br/>regex, no API call}
+  H -->|flagged| R[In-character redirect]
+  H -->|clean| C{2. Haiku classifier}
+  C -->|flagged| R
+  C -->|clean| G[3. Grader, strict JSON]
+  G -->|verdict| GATE[gate.ts]
+  GATE -->|locked: no answer in context| T[Tutor model, streamed]
+  GATE <-->|gate state| DB[(Supabase Postgres, RLS)]
+  T --> U
+```
 
 **Three-model cost tiering.** Every model slot is a config value
 ([`config.ts`](server/src/config.ts)), tiered by what the task actually needs:
